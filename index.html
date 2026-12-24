@@ -840,7 +840,7 @@
     const cls = ['mk', 'cat-' + item.category, closed ? 'closed' : '', selectedId === item.id ? 'selected' : ''].filter(Boolean).join(' ');
     const priceHtml = lead
       ? '<span class="mk-price">' + esc(lead.marker) + '</span>'
-      : '<span class="mk-price unknown">단가 확인</span>';
+      : (item.category === 'ev_unknown' ? '' : '<span class="mk-price unknown">단가 확인</span>');
     const closedHtml = closed ? '<span class="mk-closed">닫음</span>' : '';
     const inner =
       '<div class="' + cls + '" data-id="' + esc(item.id) + '" data-cat="' + item.category + '" data-status="' + st.code + '">' +
@@ -888,7 +888,7 @@
     const latRef = (searchCenter && searchCenter.lat) || currentUserPos.lat;
     const cosLat = Math.cos(latRef * Math.PI / 180) || 0.8;
     const mPerPx = 156543.03392 * cosLat / Math.pow(2, zoom);
-    const cell = Math.max(42, 68 * mPerPx);
+    const cell = Math.max(48, 84 * mPerPx);
     const dLat = cell / 111320;
     const dLng = cell / (111320 * cosLat);
     const groups = new Map();
