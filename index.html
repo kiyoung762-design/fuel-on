@@ -888,7 +888,7 @@
     const latRef = (searchCenter && searchCenter.lat) || currentUserPos.lat;
     const cosLat = Math.cos(latRef * Math.PI / 180) || 0.8;
     const mPerPx = 156543.03392 * cosLat / Math.pow(2, zoom);
-    const cell = Math.max(35, 46 * mPerPx);
+    const cell = Math.max(42, 68 * mPerPx);
     const dLat = cell / 111320;
     const dLng = cell / (111320 * cosLat);
     const groups = new Map();
@@ -911,7 +911,7 @@
     const cat = CATS[group.category] || CATS.ev_unknown;
     return '<div class="mk-cluster cat-' + group.category + (group.closed ? ' closed' : '') + '" data-cluster="' + group.items.length + '" data-cat="' + group.category + '">' +
       '<div class="mc-circle" style="background:' + cat.color + '">' + group.items.length + '</div>' +
-      '<div class="mc-label" style="border-color:' + cat.color + ';color:' + cat.color + '">' + cat.icon + ' ' + cat.label.replace('전기차 ', '') + ' · ' + fmtDist(group.nearest.distance) + '</div>' +
+      '<div class="mc-label" style="border-color:' + cat.color + ';color:' + cat.color + '">' + cat.icon + ' ' + fmtDist(group.nearest.distance) + '</div>' +
     '</div>';
   }
 
@@ -956,7 +956,7 @@
           content: el,
           xAnchor: 0.5,
           yAnchor: 1.0,
-          zIndex: group.type === 'single' && selectedId === group.item.id ? 30 : ((group.type === 'single' && group.item.status.code === 'closed') || (group.type === 'cluster' && group.closed) ? 5 : 10),
+          zIndex: group.type === 'single' && selectedId === group.item.id ? 30 : ((group.type === 'single' && group.item.status.code === 'closed') || (group.type === 'cluster' && group.closed) ? 5 : (group.type === 'cluster' ? 14 : 10)),
           clickable: true
         });
         overlay.setMap(kakaoMap);
