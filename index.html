@@ -133,6 +133,12 @@
   .mk.selected .mk-tag{background:var(--c); border-color:var(--c);}
   .mk.selected .mk-dist, .mk.selected .mk-price{color:#fff;}
   .mk.cat-gas{--c:var(--gas);} .mk.cat-lpg{--c:var(--lpg);} .mk.cat-ev_fast{--c:var(--evfast);} .mk.cat-ev_slow{--c:var(--evslow);} .mk.cat-ev_unknown{--c:var(--evunknown);}
+  .mk-cluster{display:flex; flex-direction:column; align-items:center; gap:1px; cursor:pointer; user-select:none; --c:#5B6B84;}
+  .mc-circle{min-width:38px; height:38px; padding:0 7px; border-radius:999px; background:var(--c); color:#fff; display:flex; align-items:center; justify-content:center;
+    font-size:14px; font-weight:900; border:2.5px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,.38);}
+  .mc-label{font-size:8.5px; font-weight:900; color:var(--c); background:#fff; border:1.5px solid var(--c); border-radius:7px; padding:1px 5px; line-height:1.15; box-shadow:0 1px 3px rgba(0,0,0,.18); white-space:nowrap;}
+  .mk-cluster.cat-gas{--c:var(--gas);} .mk-cluster.cat-lpg{--c:var(--lpg);} .mk-cluster.cat-ev_fast{--c:var(--evfast);} .mk-cluster.cat-ev_slow{--c:var(--evslow);} .mk-cluster.cat-ev_unknown{--c:var(--evunknown);}
+  .mk-cluster.closed .mc-circle{background:#B9C0CC; border-color:var(--c);}
   .user-dot{width:20px; height:20px; border-radius:999px; background:#2563EB; border:3px solid #fff; box-shadow:0 0 0 6px rgba(37,99,235,.25);}
 
   /* ── Route banner ── */
@@ -441,6 +447,7 @@
   let userMarker = null;
   let markerRefs = [];      // { id, item, overlay|marker }
   let routeObjs = [];
+  let lastRenderZoom = 14;
 
   // ---------- 따라가기(Follow Mode) ----------
   let followMe = true;
@@ -866,32 +873,105 @@
     if (leafletMarkerLayer) leafletMarkerLayer.clearLayers();
   }
 
+  function getApproxZoom() {
+    try {
+      if (mapEngine === 'kakao' && kakaoMap) return Math.max(4, 19 - kakaoMap.getLevel());
+      if (leafletMap) return leafletMap.getZoom();
+    } catch (e) {}
+    return 14;
+  }
+
+  // 같은 카테고리·가까운 위치(현재 줌 기준 격자)는 묶어서 마커가 겹치지 않게 한다
+  function buildMarkerGroups(items) {
+    const zoom = getApproxZoom();
+    lastRenderZoom = zoom;
+    const latRef = (searchCenter && searchCenter.lat) || currentUserPos.lat;
+    const cosLat = Math.cos(latRef * Math.PI / 180) || 0.8;
+    const mPerPx = 156543.03392 * cosLat / Math.pow(2, zoom);
+    const cell = Math.max(35, 46 * mPerPx);
+    const dLat = cell / 111320;
+    const dLng = cell / (111320 * cosLat);
+    const groups = new Map();
+    items.forEach((item) => {
+      const closed = item.status && item.status.code === 'closed' ? 'c' : 'o';
+      const key = item.category + '|' + closed + '|' + Math.floor(item.lat / dLat) + '|' + Math.floor(item.lng / dLng);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    });
+    return Array.from(groups.values()).map((arr) => {
+      if (arr.length === 1) return { type: 'single', item: arr[0], lat: arr[0].lat, lng: arr[0].lng, category: arr[0].category };
+      const lat = arr.reduce((s, i) => s + i.lat, 0) / arr.length;
+      const lng = arr.reduce((s, i) => s + i.lng, 0) / arr.length;
+      const nearest = arr.slice().sort((a, b) => a.distance - b.distance)[0];
+      return { type: 'cluster', items: arr, lat: lat, lng: lng, category: arr[0].category, closed: arr[0].status && arr[0].status.code === 'closed', nearest };
+    });
+  }
+
+  function clusterElement(group) {
+    const cat = CATS[group.category] || CATS.ev_unknown;
+    return '<div class="mk-cluster cat-' + group.category + (group.closed ? ' closed' : '') + '" data-cluster="' + group.items.length + '" data-cat="' + group.category + '">' +
+      '<div class="mc-circle" style="background:' + cat.color + '">' + group.items.length + '</div>' +
+      '<div class="mc-label" style="border-color:' + cat.color + ';color:' + cat.color + '">' + cat.icon + ' ' + cat.label.replace('전기차 ', '') + ' · ' + fmtDist(group.nearest.distance) + '</div>' +
+    '</div>';
+  }
+
+  function zoomIntoCluster(group) {
+    const lat = group.lat, lng = group.lng;
+    try {
+      if (mapEngine === 'kakao' && kakaoMap && window.kakao && window.kakao.maps) {
+        markProgrammaticPan();
+        const target = new window.kakao.maps.LatLng(lat, lng);
+        const next = Math.max(1, kakaoMap.getLevel() - 2);
+        kakaoMap.setLevel(next, { anchor: target });
+        kakaoMap.panTo(target);
+      } else if (leafletMap) {
+        isProgrammaticPan = true;
+        leafletMap.setView([lat, lng], Math.min(19, leafletMap.getZoom() + 2), { animate: true });
+        setTimeout(() => { isProgrammaticPan = false; }, 700);
+      }
+    } catch (e) {}
+    showToast('🔍 ' + (CATS[group.category] || CATS.ev_unknown).label + ' ' + group.items.length + '곳을 모아 보여줬어요 · 더 확대해 보세요');
+  }
+
   function renderMarkers() {
     clearMarkers();
+    const groups = buildMarkerGroups(shownItems);
     if (mapEngine === 'kakao' && kakaoMap && window.kakao && window.kakao.maps) {
-      shownItems.forEach((item) => {
-        const holder = document.createElement('div');
-        holder.innerHTML = markerElement(item, false);
-        const el = holder.firstElementChild;
-        bindMarkerEl(el, item);
+      groups.forEach((group) => {
+        let el;
+        if (group.type === 'cluster') {
+          const holder = document.createElement('div');
+          holder.innerHTML = clusterElement(group);
+          el = holder.firstElementChild;
+          el.style.pointerEvents = 'auto';
+          el.addEventListener('click', (ev) => { ev.stopPropagation(); zoomIntoCluster(group); });
+        } else {
+          const holder = document.createElement('div');
+          holder.innerHTML = markerElement(group.item, false);
+          el = holder.firstElementChild;
+          bindMarkerEl(el, group.item);
+        }
         const overlay = new window.kakao.maps.CustomOverlay({
-          position: new window.kakao.maps.LatLng(item.lat, item.lng),
+          position: new window.kakao.maps.LatLng(group.lat, group.lng),
           content: el,
           xAnchor: 0.5,
           yAnchor: 1.0,
-          zIndex: selectedId === item.id ? 30 : (item.status.code === 'closed' ? 5 : 10),
+          zIndex: group.type === 'single' && selectedId === group.item.id ? 30 : ((group.type === 'single' && group.item.status.code === 'closed') || (group.type === 'cluster' && group.closed) ? 5 : 10),
           clickable: true
         });
         overlay.setMap(kakaoMap);
-        markerRefs.push({ id: item.id, item, overlay, el });
+        markerRefs.push({ id: group.type === 'single' ? group.item.id : ('cluster_' + group.category + '_' + group.lat), item: group.item, overlay, el });
       });
     } else if (leafletMap) {
-      shownItems.forEach((item) => {
-        const html = '<div class="mk-holder">' + markerElement(item, true) + '</div>';
+      groups.forEach((group) => {
+        const html = group.type === 'cluster'
+          ? '<div class="mk-holder">' + clusterElement(group) + '</div>'
+          : '<div class="mk-holder">' + markerElement(group.item, true) + '</div>';
         const icon = L.divIcon({ html: html, className: 'mk-icon', iconSize: [0, 0], iconAnchor: [0, 0] });
-        const marker = L.marker([item.lat, item.lng], { icon: icon, keyboard: false, zIndexOffset: selectedId === item.id ? 800 : (item.status.code === 'closed' ? 0 : 200) }).addTo(leafletMarkerLayer);
-        marker.on('click', (ev) => { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev); openDetail(item); });
-        markerRefs.push({ id: item.id, item, marker });
+        const marker = L.marker([group.lat, group.lng], { icon: icon, keyboard: false, zIndexOffset: group.type === 'single' && selectedId === group.item.id ? 800 : ((group.type === 'single' && group.item.status.code === 'closed') ? 0 : 200) }).addTo(leafletMarkerLayer);
+        if (group.type === 'cluster') marker.on('click', (ev) => { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev); zoomIntoCluster(group); });
+        else marker.on('click', (ev) => { if (ev && ev.originalEvent) L.DomEvent.stopPropagation(ev); openDetail(group.item); });
+        markerRefs.push({ id: group.type === 'single' ? group.item.id : ('cluster_' + group.category + '_' + group.lat), item: group.item, marker });
       });
     }
   }
@@ -1256,7 +1336,10 @@
             center: new window.kakao.maps.LatLng(currentUserPos.lat, currentUserPos.lng),
             level: levelForRadius(searchRadius)
           });
-          window.kakao.maps.event.addListener(kakaoMap, 'idle', () => { isProgrammaticPan = false; });
+          window.kakao.maps.event.addListener(kakaoMap, 'idle', () => {
+            isProgrammaticPan = false;
+            if (getApproxZoom() !== lastRenderZoom) renderMarkers();
+          });
           window.kakao.maps.event.addListener(kakaoMap, 'dragstart', () => setFollowMode(false, { toast: true }));
           bindMapPointerTracking();
           updateUserLocationMarker();
@@ -1278,7 +1361,7 @@
     const container = $('mapContainer');
     if (!container || typeof L === 'undefined') return;
     leafletMap = L.map(container, { zoomControl: false }).setView([currentUserPos.lat, currentUserPos.lng], zoomForRadius(searchRadius));
-    leafletMap.on('zoomend moveend', () => { /* markers stay mounted; no clustering */ });
+    leafletMap.on('zoomend', () => { renderMarkers(); });
     leafletMarkerLayer = L.layerGroup().addTo(leafletMap);
     bindMapPointerTracking();
     leafletMap.on('dragstart', () => setFollowMode(false, { toast: true }));
