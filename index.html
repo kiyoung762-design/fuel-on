@@ -1577,33 +1577,38 @@
   }
   function moveToMyCurrentLocation() {
     manualPosSet = false;
-    const go = () => {
-      setFollowMode(true, { recenter: true, toast: false });
-      if (searchCenter) searchCenter = { lat: currentUserPos.lat, lng: currentUserPos.lng, label: currentUserPos.label || searchCenter.label };
-      fetchNearby({ lat: currentUserPos.lat, lng: currentUserPos.lng, label: currentUserPos.label || searchCenter.label }, searchRadius);
-    };
-    if (!navigator.geolocation) { go(); return; }
-    showToast('내 위치로 이동 중…');
+    // 1) 이미 받고 있는 최신 GPS 위치로 즉시 따라가기 재개 (getCurrentPosition 응답을 기다리지 않는다)
+    const alreadyFollowing = !!followMe;
+    const sameCenter = searchCenter && calcDistanceMeters(searchCenter.lat, searchCenter.lng, currentUserPos.lat, currentUserPos.lng) < 20;
+    setFollowMode(true, { recenter: true, toast: !alreadyFollowing });
+    if (!alreadyFollowing || !sameCenter) {
+      searchCenter = { lat: currentUserPos.lat, lng: currentUserPos.lng, label: currentUserPos.label || (searchCenter && searchCenter.label) || '현재 위치' };
+      fetchNearby({ lat: currentUserPos.lat, lng: currentUserPos.lng, label: searchCenter.label }, searchRadius);
+    }
+    showToast(alreadyFollowing ? '🎯 내 위치로 이동했어요' : '🎯 내 위치로 이동했어요 · 다시 따라가요');
+    // 2) 더 최신 위치를 한 번 더 요청해 두었으면 반영 (실패해도 위 이동은 그대로 유효)
+    if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (!pos || !pos.coords) return;
         hasGrantedLocation = true;
         const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        const moved = calcDistanceMeters(currentUserPos.lat, currentUserPos.lng, lat, lng);
+        if (moved < 5) return;
         gpsLastAppliedPos = { lat: lat, lng: lng };
         gpsLastAppliedAt = Date.now();
         currentUserPos = { lat: lat, lng: lng, label: currentUserPos.label || '' };
         saveUserPos(currentUserPos);
         animateUserMarkerTo(lat, lng, 500);
-        setFollowMode(true, { recenter: true, toast: true });
+        if (followMe) { lastFollowPanAt = 0; panMapToUserSmooth(); }
         updateRegionLabel(lat, lng);
-        fetchNearby({ lat: lat, lng: lng, label: currentUserPos.label || '현재 위치' }, searchRadius);
-        startLiveLocationTracking();
+        if (moved >= GPS_RESEARCH_MIN_M) {
+          searchCenter = { lat: lat, lng: lng, label: currentUserPos.label || '현재 위치' };
+          fetchNearby(searchCenter, searchRadius);
+        }
       },
-      () => {
-        // GPS를 못 받아도 저장된 위치로 따라가기 재개
-        go();
-        showToast('GPS 위치를 받지 못해 저장된 위치로 이동했어요');
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 2000 }
+      () => {},
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 3000 }
     );
   }
 
