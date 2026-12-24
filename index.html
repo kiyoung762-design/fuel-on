@@ -845,7 +845,7 @@
     const closedHtml = closed ? '<span class="mk-closed">닫음</span>' : '';
     const inner =
       '<div class="' + cls + '" data-id="' + esc(item.id) + '" data-cat="' + item.category + '" data-status="' + st.code + '">' +
-        '<div class="mk-pin" style="background:' + cat.color + '">' + cat.icon + '</div>' +
+        '<div class="mk-pin">' + cat.icon + '</div>' +
         '<div class="mk-tag" style="border-color:' + cat.color + '">' +
           '<span class="mk-dist">' + fmtDist(item.distance) + '</span>' + priceHtml + closedHtml +
         '</div>' +
@@ -911,7 +911,7 @@
   function clusterElement(group) {
     const cat = CATS[group.category] || CATS.ev_unknown;
     return '<div class="mk-cluster cat-' + group.category + (group.closed ? ' closed' : '') + '" data-cluster="' + group.items.length + '" data-cat="' + group.category + '" data-status="' + (group.closed ? 'closed' : 'open') + '">' +
-      '<div class="mc-circle" style="background:' + cat.color + '">' + group.items.length + '</div>' +
+      '<div class="mc-circle">' + group.items.length + '</div>' +
       '<div class="mc-label" style="border-color:' + cat.color + ';color:' + cat.color + '">' + cat.icon + ' ' + fmtDist(group.nearest.distance) + '</div>' +
       (group.closed ? '<span class="mk-closed">닫음</span>' : '') +
     '</div>';
@@ -1829,7 +1829,8 @@
     getMapCenter: () => getMapCenterCoords(),
     isFollowing: () => followMe,
     tmapUrlFor: (id) => { const it = allItems.find((i) => i.id === id); return it ? tmapAppUrl(it) : ''; },
-    routeCount: () => routeObjs.length
+    routeCount: () => routeObjs.length,
+    debugGroups: () => ({ zoom: getApproxZoom(), level: (kakaoMap && kakaoMap.getLevel) ? kakaoMap.getLevel() : null, refs: markerRefs.length, groups: buildMarkerGroups(shownItems).map((g) => ({ type: g.type, cat: g.category, n: g.items ? g.items.length : 1, lat: g.lat, lng: g.lng })) })
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
