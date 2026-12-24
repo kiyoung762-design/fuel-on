@@ -1,0 +1,19 @@
+{
+  "name": "차밥 — 주유소 · LPG · 전기차 급속/완속 충전소",
+  "short_name": "차밥",
+  "description": "내 주변 주유소, LPG 충전소, 전기차 급속·완속 충전소를 색으로 구분해 찾고 문 여닫음·단가를 확인하는 앱",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#141826",
+  "theme_color": "#141826",
+  "categories": ["navigation", "utilities", "travel"],
+  "icons": [
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./assets/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
