@@ -1818,7 +1818,11 @@
     priceAdapterState: () => FuelPrices.state(),
     openDetailById: (id) => { const it = allItems.find((i) => i.id === id); if (it) openDetail(it); },
     emergencyNearest,
-    fetchNearby
+    fetchNearby,
+    getMapCenter: () => getMapCenterCoords(),
+    isFollowing: () => followMe,
+    tmapUrlFor: (id) => { const it = allItems.find((i) => i.id === id); return it ? tmapAppUrl(it) : ''; },
+    routeCount: () => routeObjs.length
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
