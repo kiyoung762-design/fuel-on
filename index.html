@@ -139,6 +139,7 @@
   .mc-label{font-size:8.5px; font-weight:900; color:var(--c); background:#fff; border:1.5px solid var(--c); border-radius:7px; padding:1px 5px; line-height:1.15; box-shadow:0 1px 3px rgba(0,0,0,.18); white-space:nowrap;}
   .mk-cluster.cat-gas{--c:var(--gas);} .mk-cluster.cat-lpg{--c:var(--lpg);} .mk-cluster.cat-ev_fast{--c:var(--evfast);} .mk-cluster.cat-ev_slow{--c:var(--evslow);} .mk-cluster.cat-ev_unknown{--c:var(--evunknown);}
   .mk-cluster.closed .mc-circle{background:#B9C0CC; border-color:var(--c);}
+  .mk-cluster .mk-closed{margin-top:1px;}
   .user-dot{width:20px; height:20px; border-radius:999px; background:#2563EB; border:3px solid #fff; box-shadow:0 0 0 6px rgba(37,99,235,.25);}
 
   /* ── Route banner ── */
@@ -909,9 +910,10 @@
 
   function clusterElement(group) {
     const cat = CATS[group.category] || CATS.ev_unknown;
-    return '<div class="mk-cluster cat-' + group.category + (group.closed ? ' closed' : '') + '" data-cluster="' + group.items.length + '" data-cat="' + group.category + '">' +
+    return '<div class="mk-cluster cat-' + group.category + (group.closed ? ' closed' : '') + '" data-cluster="' + group.items.length + '" data-cat="' + group.category + '" data-status="' + (group.closed ? 'closed' : 'open') + '">' +
       '<div class="mc-circle" style="background:' + cat.color + '">' + group.items.length + '</div>' +
       '<div class="mc-label" style="border-color:' + cat.color + ';color:' + cat.color + '">' + cat.icon + ' ' + fmtDist(group.nearest.distance) + '</div>' +
+      (group.closed ? '<span class="mk-closed">닫음</span>' : '') +
     '</div>';
   }
 
