@@ -1984,11 +1984,11 @@
     syncFollowModeUI();
     renderChips();
     initMap();
-    // PWA 서비스워커
+    // PWA 서비스워커 (init이 비동기라 window load가 이미 지났을 수 있어 readyState를 확인)
     if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+      const regSw = () => navigator.serviceWorker.register('./sw.js').catch(() => {});
+      if (document.readyState === 'complete') regSw();
+      else window.addEventListener('load', regSw, { once: true });
     }
   }
 
