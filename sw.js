@@ -3,7 +3,7 @@
  * - 지도 타일·카카오 장소검색·길찾기는 항상 네트워크 우선
  * - 오프라인이면 마지막으로 열었던 화면과 확인된 캐시를 보여줌
  */
-const CACHE_NAME = 'chabap-v1';
+const CACHE_NAME = 'chabap-v2';
 const APP_SHELL = [
   './index.html',
   './privacy.html',
@@ -17,7 +17,8 @@ const APP_SHELL = [
   './assets/og-image.png',
   './vendor/leaflet.js',
   './vendor/leaflet.css',
-  './data/station-cache.json'
+  './data/station-cache.json',
+  './data/stations.json'
 ];
 
 self.addEventListener('install', (event) => {

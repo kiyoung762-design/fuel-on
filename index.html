@@ -176,6 +176,7 @@
   .li-dist{font-size:12px; font-weight:900; color:var(--ink);}
   .li-cat{font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:999px;}
   .list-empty{padding:40px 20px; text-align:center; color:var(--muted); font-size:13px; font-weight:600; line-height:1.7;}
+  .list-more{padding:12px 14px 16px; text-align:center; font-size:12px; font-weight:800; color:#2563EB; background:#F7F9FC; border-bottom:1px solid #EEF1F6; cursor:pointer;}
 
   /* Badges */
   .st{display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:900; padding:2px 6px; border-radius:999px; white-space:nowrap;}
@@ -255,15 +256,24 @@
     <button class="rp-close" id="regionPanelClose" type="button" aria-label="닫기">✕</button>
     <div class="rp-title">어느 동네를 찾을까요?</div>
     <form id="regionForm">
-      <input id="regionInput" type="search" placeholder="예: 광주 첨단, 서울 강남역" autocomplete="off" />
+      <input id="regionInput" type="search" placeholder="예: 광주 상무, 서울 강남, 부산" autocomplete="off" />
       <button id="regionGo" type="submit">찾기</button>
     </form>
     <div class="rp-quick">
       <button type="button" data-region="광주 첨단">광주 첨단</button>
-      <button type="button" data-region="광주 송정역">광주 송정역</button>
-      <button type="button" data-region="광주 시청">광주 시청</button>
-      <button type="button" data-region="서울 강남역">서울 강남역</button>
-      <button type="button" data-region="부산 서면역">부산 서면역</button>
+      <button type="button" data-region="광주 수완">광주 수완</button>
+      <button type="button" data-region="광주 상무">광주 상무</button>
+      <button type="button" data-region="광주 송정">광주 송정</button>
+      <button type="button" data-region="서울 강남">서울 강남</button>
+      <button type="button" data-region="서울 여의도">서울 여의도</button>
+      <button type="button" data-region="서울역">서울역</button>
+      <button type="button" data-region="부산 해운대">부산 해운대</button>
+      <button type="button" data-region="부산 서면">부산 서면</button>
+      <button type="button" data-region="대구 동성로">대구 동성로</button>
+      <button type="button" data-region="인천 송도">인천 송도</button>
+      <button type="button" data-region="대전 둔산">대전 둔산</button>
+      <button type="button" data-region="수원 영통">수원 영통</button>
+      <button type="button" data-region="제주 시내">제주 시내</button>
     </div>
   </div>
 
@@ -369,6 +379,7 @@
   const DEFAULT_KAKAO_KEY = '560058eeac56bf51018986bbd66d431c';
   const PRICE_MAX_AGE_DAYS = 30;
   const CACHE_URL = './data/station-cache.json';
+  const STATIONS_URL = './data/stations.json';
   const OFFICIAL_OPINET = 'https://www.opinet.co.kr/';
   const OFFICIAL_EV = 'https://www.ev.or.kr/';
 
@@ -402,6 +413,12 @@
 
   // ---------- 상태 ----------
   let stationCache = null;
+  let stationDataset = null;   // 전국 주요 지역 실측 장소 데이터(data/stations.json)
+  let datasetIndex = null;     // [{ id, name, category, lat, lng, roadAddress, address, phone, brand, region }]
+  let datasetRegions = [];     // [{ id, label, city, lat, lng, aliases }]
+  let regionLookup = [];       // [{ key, region }] — 정규화된 지역명/별칭
+  let listRenderedCount = 0;   // 목록 드로어 점진 렌더링용
+  let lastViewKey = '';        // 지도 뷰(가시 영역) 캐시 — 뷰포트 기반 마커 렌더링
   let allItems = [];       // 반경 내 전체 장소(필터 전)
   let shownItems = [];     // 화면에 표시 중인 장소(필터 후)
   let activeCategory = 'all';
@@ -553,6 +570,78 @@
       if (json && json.stations) stationCache = json;
     } catch (e) { /* offline / file:// — 캐시 없이도 동작 */ }
   }
+
+  // ---------- 전국 주요 지역 실측 장소 데이터 (광주 전역 · 서울·부산·대구·인천·대전·수원·제주) ----------
+  async function loadStationDataset() {
+    try {
+      const res = await fetch(STATIONS_URL, { cache: 'no-cache' });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (!json || !Array.isArray(json.rows) || !json.rows.length) return;
+      stationDataset = json;
+      datasetIndex = json.rows.map((r) => ({
+        id: String(r[0]), name: r[1], category: r[2], lat: Number(r[3]), lng: Number(r[4]),
+        roadAddress: r[5] || '', address: r[6] || '', phone: r[7] || '', brand: r[8] || '', region: r[9] || ''
+      })).filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng));
+      datasetRegions = Array.isArray(json.regions) ? json.regions : [];
+      buildRegionLookup();
+    } catch (e) { /* 데이터 없이도 실시간 검색으로 동작 */ }
+  }
+  function normRegion(q) {
+    return String(q || '').toLowerCase().replace(/\s+/g, '');
+  }
+  function buildRegionLookup() {
+    const map = new Map();
+    const add = (name, region) => {
+      const k = normRegion(name);
+      if (k && !map.has(k)) map.set(k, region);
+    };
+    datasetRegions.forEach((rg) => {
+      add(rg.label, rg);
+      add(rg.id, rg);
+      (rg.aliases || []).forEach((a) => add(a, rg));
+    });
+    // 도시 이름만 입력했을 때는 대표 거점으로
+    const cityAlias = { '부산': 'busan-seomyeon', '대구': 'daegu-dongseongno', '인천': 'incheon-songdo', '대전': 'daejeon-dunsan', '수원': 'suwon-yeongtong', '제주': 'jeju-city', '제주도': 'jeju-city', '서울': 'seoul-gangnam', '광주광역시': 'gwangju' };
+    Object.keys(cityAlias).forEach((k) => {
+      const rg = datasetRegions.find((x) => x.id === cityAlias[k]);
+      if (rg && !map.has(normRegion(k))) map.set(normRegion(k), rg);
+    });
+    regionLookup = Array.from(map.entries()).map(([key, region]) => ({ key: key, region: region })).sort((a, b) => b.key.length - a.key.length);
+  }
+  function findRegion(q) {
+    const nq = normRegion(q);
+    if (!nq || !regionLookup.length) return null;
+    for (const e of regionLookup) if (e.key === nq) return e.region;
+    for (const e of regionLookup) {
+      if (e.key.length < 2) continue;
+      if (nq.indexOf(e.key) === 0 || e.key.indexOf(nq) === 0) return e.region;
+    }
+    return null;
+  }
+  // 실측 데이터에서 중심 반경 안의 장소를 bucket에 합친다(실시간 검색 결과와 id로 중복 제거)
+  function collectDatasetNear(center, radius, bucket) {
+    if (!datasetIndex || !datasetIndex.length) return 0;
+    const latPad = (radius + 60) / 111320;
+    const cosLat = Math.cos(center.lat * Math.PI / 180) || 0.8;
+    const lngPad = (radius + 60) / (111320 * cosLat);
+    let added = 0;
+    for (let i = 0; i < datasetIndex.length; i++) {
+      const d = datasetIndex[i];
+      if (Math.abs(d.lat - center.lat) > latPad || Math.abs(d.lng - center.lng) > lngPad) continue;
+      if (bucket.has(d.id)) continue;
+      const dist = calcDistanceMeters(center.lat, center.lng, d.lat, d.lng);
+      if (dist > radius + 30) continue;
+      bucket.set(d.id, {
+        id: d.id, name: d.name, categoryName: d.brand || '', category: d.category,
+        lat: d.lat, lng: d.lng, distance: dist, address: d.address, roadAddress: d.roadAddress,
+        phone: d.phone, placeUrl: 'https://place.map.kakao.com/' + d.id,
+        hours: null, prices: null, status: STATUS_META.unknown, nameKey: nameKey(d.name), _src: 'dataset'
+      });
+      added++;
+    }
+    return added;
+  }
   function cacheFresh(ts) {
     if (!ts) return false;
     const t = Date.parse(ts);
@@ -561,7 +650,8 @@
   }
   function applyCacheToItem(item) {
     if (!stationCache || !stationCache.stations) return;
-    const c = stationCache.stations[item.name] || stationCache.stations[item.nameKey] || null;
+    const byId = stationCache.byId || null;
+    const c = (byId && item.id && byId[String(item.id)]) || stationCache.stations[item.name] || stationCache.stations[item.nameKey] || null;
     if (!c) return;
     item.cacheHit = true;
     if (c.hours) item.hours = c.hours;
@@ -713,9 +803,16 @@
     const seq = ++fetchSeq;
     setMapStatus(true, '주변 충전소 찾는 중…');
     if (!kakaoPlacesAvailable()) {
-      allItems = [];
+      // 카카오 검색을 못 쓰는 환경에서도 실측 데이터로 동작
+      const fbBucket = new Map();
+      collectDatasetNear(center, radius, fbBucket);
+      const fbItems = Array.from(fbBucket.values());
+      const now0 = new Date();
+      fbItems.forEach((it) => { applyCacheToItem(it); it.status = computeStatus(it, now0); });
+      allItems = fbItems.sort((a, b) => a.distance - b.distance);
+      fetching = false;
       if (seq === fetchSeq) {
-        setMapStatus(false, ((searchCenter.label || '현재 위치') + ' · 카카오 검색 연결 안 됨'));
+        setMapStatus(false, ((searchCenter.label || '현재 위치') + ' · 실측 데이터 ' + fmtRadius(radius)));
         computeShown();
         renderAll();
       }
@@ -737,6 +834,8 @@
       console.warn('place search failed', e);
     }
     if (seq !== fetchSeq) return;
+    // 전국 주요 지역 실측 데이터 합치기 (실시간 검색이 못 잡은 곳·한도 밖 장소 보강, 카카오 불가 시에도 표시)
+    collectDatasetNear(center, radius, bucket);
 
     const items = Array.from(bucket.values());
     // 캐시 병합 (단가·영업시간) → 상태 계산
@@ -882,6 +981,37 @@
     return 14;
   }
 
+  function getViewBounds() {
+    try {
+      if (mapEngine === 'kakao' && kakaoMap && window.kakao && window.kakao.maps) {
+        const b = kakaoMap.getBounds();
+        return { swLat: b.getSouthWest().getLat(), swLng: b.getSouthWest().getLng(), neLat: b.getNorthEast().getLat(), neLng: b.getNorthEast().getLng() };
+      }
+      if (leafletMap) {
+        const b = leafletMap.getBounds();
+        return { swLat: b.getSouth(), swLng: b.getWest(), neLat: b.getNorth(), neLng: b.getEast() };
+      }
+    } catch (e) {}
+    return null;
+  }
+  function viewKeyOf(b) {
+    return b ? [b.swLat.toFixed(4), b.swLng.toFixed(4), b.neLat.toFixed(4), b.neLng.toFixed(4)].join(',') : '';
+  }
+  function viewportItems(items) {
+    const b = getViewBounds();
+    lastViewKey = viewKeyOf(b);
+    if (!b) return items;
+    const latPad = (b.neLat - b.swLat) * 0.25;
+    const lngPad = (b.neLng - b.swLng) * 0.25;
+    const minLat = b.swLat - latPad, maxLat = b.neLat + latPad, minLng = b.swLng - lngPad, maxLng = b.neLng + lngPad;
+    const out = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.lat >= minLat && it.lat <= maxLat && it.lng >= minLng && it.lng <= maxLng) out.push(it);
+    }
+    return out;
+  }
+
   // 같은 카테고리·가까운 위치(현재 줌 기준 격자)는 묶어서 마커가 겹치지 않게 한다
   function buildMarkerGroups(items) {
     const zoom = getApproxZoom();
@@ -937,7 +1067,8 @@
 
   function renderMarkers() {
     clearMarkers();
-    const groups = buildMarkerGroups(shownItems);
+    // 뷰포트 기반 렌더링: 지금 화면에 보이는(여유분 포함) 마커만 그려 장소가 많아도 버벅임 없음
+    const groups = buildMarkerGroups(viewportItems(shownItems));
     if (mapEngine === 'kakao' && kakaoMap && window.kakao && window.kakao.maps) {
       groups.forEach((group) => {
         let el;
@@ -978,40 +1109,57 @@
     }
   }
 
+  const LIST_CHUNK = 60;
+  function listRowHtml(item) {
+    const cat = CATS[item.category] || CATS.ev_unknown;
+    const st = item.status || STATUS_META.unknown;
+    const lead = priceLead(item);
+    const px = lead
+      ? '<span class="px px-known">' + esc(lead.label) + ' ' + fmtNum(lead.value) + esc(lead.unit) + '</span>'
+      : '<span class="px px-unknown">단가 확인</span>';
+    const addr = item.roadAddress || item.address || '';
+    return '<button type="button" class="list-item" data-id="' + esc(item.id) + '">' +
+      '<span class="li-ico" style="background:' + cat.color + '">' + cat.icon + '</span>' +
+      '<span class="li-body">' +
+        '<span class="li-name">' + esc(item.name) + '</span>' +
+        '<span class="li-meta">' + fmtDist(item.distance) + ' · ' + esc(addr) + '</span>' +
+        '<span class="li-badges"><span class="st ' + st.cls + '">' + st.label + '</span>' + px + '</span>' +
+      '</span>' +
+      '<span class="li-right">' +
+        '<span class="li-dist">' + fmtDist(item.distance) + '</span>' +
+        '<span class="li-cat" style="background:' + cat.light + ';color:' + cat.color + '">' + cat.label + '</span>' +
+      '</span>' +
+    '</button>';
+  }
+  function appendListMore() {
+    const body = $('listBody');
+    if (!body || listRenderedCount >= shownItems.length) return;
+    const oldMore = $('listMore');
+    if (oldMore) oldMore.remove();
+    const slice = shownItems.slice(listRenderedCount, listRenderedCount + LIST_CHUNK);
+    if (!slice.length) return;
+    body.insertAdjacentHTML('beforeend', slice.map(listRowHtml).join(''));
+    listRenderedCount += slice.length;
+    if (listRenderedCount < shownItems.length) {
+      const div = document.createElement('div');
+      div.id = 'listMore';
+      div.className = 'list-more';
+      div.textContent = '더 보기 · ' + (shownItems.length - listRenderedCount) + '곳 남음';
+      body.appendChild(div);
+    }
+  }
   function renderList() {
     const body = $('listBody');
     if (!body) return;
+    listRenderedCount = 0;
     if (!shownItems.length) {
       body.innerHTML = '<div class="list-empty">' + (fetching ? '주변을 찾고 있어요…' : '이 조건에 맞는 곳이 없어요.<br/>반경을 넓히거나 \'지금 연 곳만\'을 꺼 보세요.') + '</div>';
       return;
     }
-    body.innerHTML = shownItems.map((item) => {
-      const cat = CATS[item.category] || CATS.ev_unknown;
-      const st = item.status || STATUS_META.unknown;
-      const lead = priceLead(item);
-      const px = lead
-        ? '<span class="px px-known">' + esc(lead.label) + ' ' + fmtNum(lead.value) + esc(lead.unit) + '</span>'
-        : '<span class="px px-unknown">단가 확인</span>';
-      const addr = item.roadAddress || item.address || '';
-      return '<button type="button" class="list-item" data-id="' + esc(item.id) + '">' +
-        '<span class="li-ico" style="background:' + cat.color + '">' + cat.icon + '</span>' +
-        '<span class="li-body">' +
-          '<span class="li-name">' + esc(item.name) + '</span>' +
-          '<span class="li-meta">' + fmtDist(item.distance) + ' · ' + esc(addr) + '</span>' +
-          '<span class="li-badges"><span class="st ' + st.cls + '">' + st.label + '</span>' + px + '</span>' +
-        '</span>' +
-        '<span class="li-right">' +
-          '<span class="li-dist">' + fmtDist(item.distance) + '</span>' +
-          '<span class="li-cat" style="background:' + cat.light + ';color:' + cat.color + '">' + cat.label + '</span>' +
-        '</span>' +
-      '</button>';
-    }).join('');
-    body.querySelectorAll('.list-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const item = allItems.find((it) => it.id === btn.dataset.id);
-        if (item) openDetail(item);
-      });
-    });
+    // 목록이 많을 때(수백 곳)를 대비해 60곳씩 나눠 그린다 — 스크롤/더 보기로 이어서 표시
+    body.innerHTML = '';
+    body.scrollTop = 0;
+    appendListMore();
   }
 
   function renderAll() {
@@ -1340,7 +1488,7 @@
           });
           window.kakao.maps.event.addListener(kakaoMap, 'idle', () => {
             isProgrammaticPan = false;
-            if (getApproxZoom() !== lastRenderZoom) renderMarkers();
+            if (getApproxZoom() !== lastRenderZoom || viewKeyOf(getViewBounds()) !== lastViewKey) renderMarkers();
           });
           window.kakao.maps.event.addListener(kakaoMap, 'dragstart', () => setFollowMode(false, { toast: true }));
           bindMapPointerTracking();
@@ -1371,7 +1519,10 @@
       if (isProgrammaticPan || !userMapPointerDown) return;
       setFollowMode(false, { toast: true });
     });
-    leafletMap.on('moveend', () => { isProgrammaticPan = false; });
+    leafletMap.on('moveend', () => {
+      isProgrammaticPan = false;
+      if (viewKeyOf(getViewBounds()) !== lastViewKey) renderMarkers();
+    });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors', maxZoom: 19
     }).addTo(leafletMap);
@@ -1670,6 +1821,17 @@
     q = (q || '').trim();
     if (!q) return;
     toggleRegionPanel(false);
+    // 1) 실측 데이터에 등록된 지역·별칭이면 바로 이동 (서울 강남, 부산, 광주 상무 등)
+    const local = findRegion(q);
+    if (local) {
+      manualPosSet = true;
+      setFollowMode(false, { recenter: false });
+      searchCenter = { lat: local.lat, lng: local.lng, label: q };
+      setRegionLabel(q);
+      setMapView(local.lat, local.lng, levelForRadius(searchRadius));
+      fetchNearby(searchCenter, searchRadius);
+      return;
+    }
     if (kakaoPlacesAvailable()) {
       const ps = new window.kakao.maps.services.Places();
       ps.keywordSearch(q, (data, status) => {
@@ -1770,6 +1932,19 @@
     $('listBtn').addEventListener('click', openList);
     $('listCloseBtn').addEventListener('click', closeList);
     $('listBackdrop').addEventListener('click', closeList);
+    // 목록은 이벤트 위임 + 점진 렌더링(수백 곳이어도 가볍게)
+    $('listBody').addEventListener('click', (ev) => {
+      const more = ev.target.closest('#listMore');
+      if (more) { appendListMore(); return; }
+      const btn = ev.target.closest('.list-item');
+      if (!btn) return;
+      const item = allItems.find((it) => it.id === btn.dataset.id);
+      if (item) openDetail(item);
+    });
+    $('listBody').addEventListener('scroll', () => {
+      const b = $('listBody');
+      if (b && b.scrollTop + b.clientHeight >= b.scrollHeight - 140) appendListMore();
+    });
     $('detailBackdrop').addEventListener('click', closeDetail);
     $('nearestOpenBtn').addEventListener('click', emergencyNearest);
     $('locateBtnFloat').addEventListener('click', moveToMyCurrentLocation);
@@ -1804,7 +1979,7 @@
   async function init() {
     bindEvents();
     pendingDeepLink = parseDeepLink();
-    await loadStationCache();
+    await Promise.all([loadStationCache(), loadStationDataset()]);
     $('regionLabel').textContent = (searchCenter && searchCenter.label) || DEFAULT_POS.label;
     syncFollowModeUI();
     renderChips();
@@ -1819,7 +1994,11 @@
 
   // 테스트·디버그용 공개 핸들 (읽기 전용)
   window.__chabap = {
-    getState: () => ({ engine: mapEngine, fetching, radius: searchRadius, category: activeCategory, openNowOnly, followMe, center: searchCenter, user: currentUserPos, total: allItems.length, shown: shownItems.length, items: allItems.map((it) => ({ id: it.id, name: it.name, category: it.category, status: it.status.code, statusLabel: it.status.label, distance: Math.round(it.distance), prices: it.prices || null, hours: it.hours || null, lat: it.lat, lng: it.lng })) }),
+    getState: () => ({ engine: mapEngine, fetching, radius: searchRadius, category: activeCategory, openNowOnly, followMe, center: searchCenter, user: currentUserPos, total: allItems.length, shown: shownItems.length, dataset: stationDataset ? { total: datasetIndex ? datasetIndex.length : 0, regions: datasetRegions.map((r) => r.id + ':' + r.label), verifiedAt: stationDataset.verifiedAt } : null, items: allItems.map((it) => ({ id: it.id, name: it.name, category: it.category, status: it.status.code, statusLabel: it.status.label, distance: Math.round(it.distance), prices: it.prices || null, hours: it.hours || null, lat: it.lat, lng: it.lng, src: it._src || 'live', phone: it.phone || '', addr: it.roadAddress || it.address || '' })) }),
+    findRegion: (q) => { const r = findRegion(q); return r ? { id: r.id, label: r.label, lat: r.lat, lng: r.lng } : null },
+    renderedMarkers: () => markerRefs.length,
+    viewportCount: () => viewportItems(shownItems).length,
+    listRendered: () => listRenderedCount,
     computeStatus: (item, date) => computeStatus(item, date).code,
     priceLead: (item) => priceLead(item),
     priceAdapterState: () => FuelPrices.state(),
